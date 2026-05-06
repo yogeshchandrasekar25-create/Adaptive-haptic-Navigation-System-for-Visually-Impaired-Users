@@ -1,0 +1,132 @@
+#include <Wire.h>
+
+// -------- MPU6050 --------
+const int MPU_ADDR = 0x68;
+int16_t AccX, AccY, AccZ;
+
+// -------- Ultrasonic --------
+#define TRIG_PIN 5
+#define ECHO_PIN 18
+
+// -------- Motors --------
+#define LEFT_TOE 12
+#define RIGHT_TOE 13
+#define LEFT_HEEL 14
+#define RIGHT_HEEL 27
+
+// -------- Variables --------
+float prevAccZ = 0;
+int stepCount = 0;
+
+// ---------------- SETUP ----------------
+void setup() {
+  Serial.begin(115200);
+
+  // Ultrasonic
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  // Motors
+  pinMode(LEFT_TOE, OUTPUT);
+  pinMode(RIGHT_TOE, OUTPUT);
+  pinMode(LEFT_HEEL, OUTPUT);
+  pinMode(RIGHT_HEEL, OUTPUT);
+
+  // IMU init
+  Wire.begin();
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x6B);
+  Wire.write(0);
+  Wire.endTransmission(true);
+
+  Serial.println("System Ready...");
+}
+
+// -------- DISTANCE FUNCTION --------
+float getDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH);
+  return duration * 0.034 / 2;
+}
+
+// -------- READ IMU --------
+void readIMU() {
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x3B);
+  Wire.endTransmission(false);
+  Wire.requestFrom(MPU_ADDR, 6, true);
+
+  AccX = Wire.read() << 8 | Wire.read();
+  AccY = Wire.read() << 8 | Wire.read();
+  AccZ = Wire.read() << 8 | Wire.read();
+}
+
+// -------- STOP ALL MOTORS --------
+void stopMotors() {
+  digitalWrite(LEFT_TOE, LOW);
+  digitalWrite(RIGHT_TOE, LOW);
+  digitalWrite(LEFT_HEEL, LOW);
+  digitalWrite(RIGHT_HEEL, LOW);
+}
+
+// -------- STEP DETECTION --------
+void detectStep() {
+  float accZ = AccZ / 16384.0;
+
+  if (accZ > 1.2 && prevAccZ <= 1.2) {
+    stepCount++;
+    Serial.print("Step: ");
+    Serial.println(stepCount);
+  }
+
+  prevAccZ = accZ;
+}
+
+// -------- DIRECTION DETECTION --------
+void detectDirection() {
+  float accX = AccX / 16384.0;
+
+  if (accX > 0.5) {
+    // Turn Right
+    digitalWrite(RIGHT_TOE, HIGH);
+    delay(200);
+    digitalWrite(RIGHT_TOE, LOW);
+  }
+  else if (accX < -0.5) {
+    // Turn Left
+    digitalWrite(LEFT_TOE, HIGH);
+    delay(200);
+    digitalWrite(LEFT_TOE, LOW);
+  }
+}
+
+// ---------------- MAIN LOOP ----------------
+void loop() {
+
+  float distance = getDistance();
+  readIMU();
+
+  Serial.print("Distance: ");
+  Serial.println(distance);
+
+  // -------- OBSTACLE --------
+  if (distance < 50 && distance > 0) {
+    digitalWrite(LEFT_HEEL, HIGH);
+    digitalWrite(RIGHT_HEEL, HIGH);
+    delay(300);
+    stopMotors();
+  }
+
+  else {
+    detectStep();
+    detectDirection();
+  }
+
+  delay(200);
+}
